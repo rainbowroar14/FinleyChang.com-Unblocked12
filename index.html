@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Infinite Procedural Universe Simulator</title>
+    <style>
+        :root {
+            --bg-color: #02020a;
+            --panel-bg: rgba(10, 10, 20, 0.92);
+            --text-color: #e0e0e0;
+            --accent-color: #4fc3f7;
+            --highlight: #ffeb3b;
+            --planet-orbit: rgba(255, 255, 255, 0.1);
+            --danger: #ff5252;
+            --exotic: #e040fb;
+            --home-beacon: #00e676;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: var(--bg-color);
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            color: var(--text-color);
+            user-select: none;
+        }
+
+        #canvas-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            cursor: crosshair;
+        }
+
+        canvas {
+            display: block;
+        }
+
+        .ui-overlay {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            pointer-events: none;
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .panel {
+            background: var(--panel-bg);
+            border: 1px solid rgba(79, 195, 247, 0.3);
+            border-radius: 12px;
+            padding: 18px;
+            backdrop-filter: blur(15px);
+            pointer-events: auto;
+            max-width: 320px;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.8);
+        }
+
+        h1 {
+            font-size: 1.1rem;
+            margin: 0 0 12px 0;
+            color: var(--accent-color);
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            border-bottom: 1px solid rgba(79, 195, 247, 0.2);
+            padding-bottom: 8px;
+        }
+
+        .stat-row {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.85rem;
+            margin-bottom: 6px;
+        }
+
+        .stat-label { color: #888; }
+        .stat-value {
+            font-family: 'Consolas', monospace;
+            color: #fff;
+        }
+
+        #infoPanel {
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            border-left: 4px solid var(--highlight);
+            transform: translateX(-20px);
+        }
+
+        .star-title {
+            font-size: 1.3rem;
+            font-weight: bold;
+            color: var(--highlight);
+            margin: 0 0 5px 0;
+        }
+
+        .star-type-tag {
+            display: inline-block;
+            background: rgba(255,255,255,0.1);
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 0.7rem;
+            margin-bottom: 10px;
+            text-transform: uppercase;
+        }
+
+        .star-description {
+            font-size: 0.9rem;
+            line-height: 1.4;
+            color: #ccc;
+        }
+
+        .controls {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 10px;
+            z-index: 10;
+        }
+
+        button {
+            background: var(--panel-bg);
+            border: 1px solid var(--accent-color);
+            color: var(--accent-color);
+            padding: 8px 20px;
+            border-radius: 30px;
+            cursor: pointer;
+            transition: all 0.2s;
+            font-weight: bold;
+            backdrop-filter: blur(10px);
+            font-size: 0.8rem;
+        }
+
+        button:hover {
+            background: var(--accent-color);
+            color: #000;
+            box-shadow: 0 0 20px var(--accent-color);
+            transform: translateY(-2px);
+        }
+
+        .instruction {
+            position: absolute;
+            bottom: 85px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 0.85rem;
+            color: rgba(255,255,255,0.6);
+            background: rgba(0,0,0,0.4);
+            padding: 5px 15px;
+            border-radius: 20px;
+            white-space: nowrap;
+        }
+    </style>
+</head>
+<body>
+
+<div id="canvas-container">
+    <canvas id="universeCanvas"></canvas>
+    
+    <div class="ui-overlay">
+        <div class="panel">
+            <h1>Nav-Computer</h1>
+            <div class="stat-row">
+                <span class="stat-label">Coord X:</span>
+                <span id="coordX" class="stat-value">0</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">Coord Y:</span>
+                <span id="coordY" class="stat-value">0</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">Zoom Scale:</span>
+                <span id="zoomLevel" class="stat-value">1.0</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">Objects Loaded:</span>
+                <span id="objCount" class="stat-value">0</span>
+            </div>
+        </div>
+
+        <div class="panel" id="infoPanel" style="opacity: 0; pointer-events: none;">
+            <div id="starName" class="star-title">Sol</div>
+            <div id="starType" class="star-type-tag">Class G2V</div>
+            <p id="starDesc" class="star-description">The center of our solar system.</p>
+        </div>
+    </div>
+
+    <div class="instruction">Drag to pan | Scroll to zoom | Click objects to inspect</div>
+
+    <div class="controls">
+        <button onclick="warpToSol()">Return to Sol</button>
+        <button onclick="randomWarp()">Random Jump</button>
+        <button onclick="warpToBlackHole()">Find Sagittarius A*</button>
+        <button onclick="resetZoom()">Reset Zoom</button>
+    </div>
+</div>
+
+<script>
+/**
+ * EXTENDED CATALOG OF ASTRONOMICAL DATA
+ */
+const REAL_STARS = [
+    { id: "sol", x: 0, y: 0, name: "Sol", type: "G2V Yellow Dwarf", color: "#fff4ea", size: 5, desc: "Our home star. A G-type main-sequence star that contains 99.8% of the mass in our solar system. The pulsing green beacon helps you find it from deep space.", isHome: true },
+    { id: "alpha_centauri", x: 600, y: 400, name: "Alpha Centauri", type: "Triple System", color: "#ffcc6f", size: 4.8, desc: "The closest star system to us, consisting of Alpha Centauri A, B, and the small red dwarf Proxima Centauri." },
+    { id: "sirius", x: -1200, y: -300, name: "Sirius", type: "Binary System", color: "#cad7ff", size: 7.0, desc: "The brightest star in Earth's night sky. It's actually a binary system with a main-sequence star and a faint white dwarf." },
+    { id: "betelgeuse", x: 2500, y: -2200, name: "Betelgeuse", type: "Red Supergiant", color: "#ff8b60", size: 18.0, desc: "A massive, pulsating red supergiant. If it were in our system, it would reach out past the orbit of Jupiter." },
+    { id: "vega", x: -3000, y: 1500, name: "Vega", type: "A0V White Star", color: "#9bb0ff", size: 6.5, desc: "A relatively young star only 455 million years old. It was the first star other than the Sun to be photographed." },
+    { id: "polaris", x: 100, y: -5000, name: "Polaris", type: "Yellow Supergiant", color: "#f8f7ff", size: 6.0, desc: "The North Star. It is actually a triple star system located nearly at the north celestial pole." },
+    { id: "sag_a", x: 25000, y: 25000, name: "Sagittarius A*", type: "Supermassive Black Hole", color: "#e040fb", size: 12.0, desc: "The heart of the Milky Way. It has a mass of about 4 million times that of our Sun.", isExotic: true },
+    { id: "crab_pulsar", x: -8000, y: 12000, name: "Crab Pulsar", type: "Neutron Star", color: "#00e5ff", size: 2.0, desc: "The central star of the Crab Nebula. It spins about 30 times per second.", isExotic: true },
+];
+
+const SURVEY_TYPES = [
+    { type: "Magnetar", color: "#ff4081", desc: "A neutron star with a magnetic field a quadrillion times stronger than Earth's. It can distort the shapes of atoms." },
+    { type: "White Dwarf", color: "#ffffff", desc: "A hot, dense core left behind after a star like our Sun reaches the end of its life." },
+    { type: "Protostar", color: "#ffab40", desc: "A massive cloud of gas and dust that is currently collapsing to form a new star." },
+    { type: "T Tauri Star", color: "#ffff00", desc: "Pre-main-sequence stars that are very active and often surrounded by a protoplanetary disk." },
+    { type: "Flare Star", color: "#f44336", desc: "A low-mass star that can increase its brightness by several magnitudes in just a few minutes." },
+    { type: "Blue Straggler", color: "#448aff", desc: "A star in an old cluster that appears much younger and bluer than its neighbors, likely due to a stellar collision." },
+    { type: "Hypergiant", color: "#ff5722", desc: "One of the most massive and luminous stars known, with a very high rate of mass loss." },
+    { type: "Pulsating Variable", color: "#e91e63", desc: "A star that changes its diameter and temperature rhythmically over a period of days or months." }
+];
+
+const GREEK = ["Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta", "Iota", "Kappa", "Lambda", "Mu", "Nu", "Xi", "Omicron", "Pi", "Rho", "Sigma", "Tau", "Upsilon", "Phi", "Chi", "Psi", "Omega"];
+const CONSTELLATIONS = ["Ceti", "Eridani", "Pavonis", "Indi", "Crucis", "Bootis", "Aurigae", "Cassiopeiae", "Andromedae", "Pegasi", "Aquarii", "Sagittarii", "Leonis", "Virginis", "Scorpii", "Lyrae", "Orionis", "Canis"];
+
+// Expand to 1000+ objects
+for (let i = 0; i < 1050; i++) {
+    const rx = (Math.random() - 0.5) * 120000;
+    const ry = (Math.random() - 0.5) * 120000;
+    const stype = SURVEY_TYPES[i % SURVEY_TYPES.length];
+    const name = `${GREEK[Math.floor(Math.random() * GREEK.length)]} ${CONSTELLATIONS[Math.floor(Math.random() * CONSTELLATIONS.length)]} ${i + 2000}`;
+    
+    REAL_STARS.push({
+        id: `survey_${i}`,
+        x: rx,
+        y: ry,
+        name: name,
+        type: stype.type,
+        color: stype.color,
+        size: 2 + Math.random() * 6,
+        desc: stype.desc,
+        isReal: true,
+        planets: []
+    });
+}
+
+const STAR_CLASSES = [
+    { type: "O", color: "#9bb0ff", size: 8, freq: 0.01, name: "Blue Giant", desc: "Massive and hot. These stars burn fast and die young in spectacular supernovae." },
+    { type: "G", color: "#fff4ea", size: 4, freq: 0.2, name: "Yellow Dwarf", desc: "Stable stars with long lifespans, often considered ideal for hosting habitable planets." },
+    { type: "M", color: "#ffcc6f", size: 2.8, freq: 0.3, name: "Red Dwarf", desc: "Small, cool, and incredibly long-lived. They may last for trillions of years." }
+];
+
+const PREFIXES = ["Xenon", "Kepler", "Gliese", "Astra", "Cygnus", "Vela", "Centaur", "Orion", "Lyra", "Draco", "Zenith", "Nadir", "Void", "Nova", "Cosmos", "Exo", "Terra", "Pulsar", "Quasar", "Apex"];
+const SUFFIXES = ["Prime", "Major", "Minor", "Beta", "Gamma", "Nexus", "Reach", "Expanse", "System", "Sector", "Void", "Rim", "Core", "Haven", "Bastion"];
+
+class UniverseEngine {
+    constructor(canvasId) {
+        this.canvas = document.getElementById(canvasId);
+        this.ctx = this.canvas.getContext('2d');
+        this.offsetX = -window.innerWidth/2;
+        this.offsetY = -window.innerHeight/2;
+        this.zoom = 1.0;
+        this.isDragging = false;
+        this.lastMouseX = 0;
+        this.lastMouseY = 0;
+        this.sectors = new Map();
+        this.sectorSize = 5000;
+        this.selectedStar = null;
+        this.time = 0;
+        
+        this.init();
+    }
+
+    init() {
+        window.addEventListener('resize', () => this.resize());
+        this.resize();
+
+        this.canvas.addEventListener('mousedown', e => this.onMouseDown(e));
+        window.addEventListener('mousemove', e => this.onMouseMove(e));
+        window.addEventListener('mouseup', () => this.onMouseUp());
+        this.canvas.addEventListener('wheel', e => this.onWheel(e), { passive: false });
+        this.canvas.addEventListener('click', e => this.onClick(e));
+
+        this.animate();
+    }
+
+    resize() {
+        this.canvas.width = window.innerWidth;
+        this.canvas.height = window.innerHeight;
+    }
+
+    seedRandom(x, y) {
+        let seed = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+        return seed - Math.floor(seed);
+    }
+
+    getSector(sx, sy) {
+        const key = `${sx},${sy}`;
+        if (this.sectors.has(key)) return this.sectors.get(key);
+
+        const stars = [];
+        
+        // Add Catalog Data
+        REAL_STARS.forEach(s => {
+            const ssx = Math.floor(s.x / this.sectorSize);
+            const ssy = Math.floor(s.y / this.sectorSize);
+            if(ssx === sx && ssy === sy) {
+                stars.push({
+                    x: s.x - (sx * this.sectorSize),
+                    y: s.y - (sy * this.sectorSize),
+                    name: s.name,
+                    type: s.type,
+                    desc: s.desc,
+                    size: s.size,
+                    color: s.color,
+                    isReal: true,
+                    isExotic: s.isExotic || false,
+                    isHome: s.isHome || false,
+                    planets: this.generatePlanets(s.id, true)
+                });
+            }
+        });
+
+        // Add Procedural Background
+        const starCount = 5 + Math.floor(this.seedRandom(sx, sy) * 20);
+        for (let i = 0; i < starCount; i++) {
+            const starX = this.seedRandom(sx + i, sy) * this.sectorSize;
+            const starY = this.seedRandom(sx, sy + i) * this.sectorSize;
+            const classIdx = Math.floor(this.seedRandom(sx * i, sy * i) * STAR_CLASSES.length);
+            const stype = STAR_CLASSES[classIdx];
+
+            stars.push({
+                x: starX,
+                y: starY,
+                name: `${PREFIXES[Math.floor(this.seedRandom(sx, i) * PREFIXES.length)]} ${i+100}`,
+                type: stype.name,
+                desc: stype.desc,
+                size: stype.size,
+                color: stype.color,
+                isReal: false,
+                planets: this.generatePlanets(`${sx}-${sy}-${i}`, false)
+            });
+        }
+
+        this.sectors.set(key, stars);
+        return stars;
+    }
+
+    generatePlanets(seedStr, isReal) {
+        const planets = [];
+        const count = Math.floor(this.seedRandom(seedStr.length, 7) * 9);
+        for(let i=0; i<count; i++) {
+            planets.push({
+                dist: 60 + (i * 40),
+                speed: 0.0002 + (Math.random() * 0.001),
+                size: 1.5 + (Math.random() * 4),
+                color: `hsl(${Math.random() * 360}, 30%, 50%)`,
+                angle: Math.random() * Math.PI * 2
+            });
+        }
+        return planets;
+    }
+
+    draw() {
+        this.time += 1;
+        this.ctx.fillStyle = '#010105';
+        this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+
+        const startX = Math.floor(this.offsetX / (this.sectorSize * this.zoom));
+        const startY = Math.floor(this.offsetY / (this.sectorSize * this.zoom));
+        const endX = startX + Math.ceil(this.canvas.width / (this.sectorSize * this.zoom)) + 1;
+        const endY = startY + Math.ceil(this.canvas.height / (this.sectorSize * this.zoom)) + 1;
+
+        for (let sx = startX - 1; sx <= endX; sx++) {
+            for (let sy = startY - 1; sy <= endY; sy++) {
+                this.getSector(sx, sy).forEach(star => {
+                    const screenX = (sx * this.sectorSize + star.x) * this.zoom - this.offsetX;
+                    const screenY = (sy * this.sectorSize + star.y) * this.zoom - this.offsetY;
+
+                    if (screenX > -500 && screenX < this.canvas.width + 500 && 
+                        screenY > -500 && screenY < this.canvas.height + 500) {
+                        this.drawSystem(screenX, screenY, star);
+                    }
+                });
+            }
+        }
+
+        this.updateUI();
+    }
+
+    drawSystem(x, y, star) {
+        const baseSize = star.size * this.zoom;
+
+        // Draw Pulse for Sol (Beacon)
+        if (star.isHome) {
+            const pulse = (Math.sin(this.time * 0.05) + 1) * 0.5;
+            const beaconSize = (20 + (pulse * 30)) * Math.max(0.2, this.zoom);
+            this.ctx.strokeStyle = `rgba(0, 230, 118, ${0.4 - pulse * 0.3})`;
+            this.ctx.lineWidth = 2;
+            this.ctx.beginPath();
+            this.ctx.arc(x, y, beaconSize, 0, Math.PI * 2);
+            this.ctx.stroke();
+            
+            // Text indicator for Sol when zoomed out
+            if (this.zoom < 0.3) {
+                this.ctx.fillStyle = "#00e676";
+                this.ctx.font = "bold 12px sans-serif";
+                this.ctx.fillText("HOME", x, y - beaconSize - 5);
+            }
+        }
+
+        // Accretion Disk for Exotic
+        if (star.isExotic) {
+            this.ctx.save();
+            this.ctx.translate(x, y);
+            this.ctx.rotate(this.time * 0.02);
+            this.ctx.strokeStyle = star.color + "44";
+            this.ctx.lineWidth = 4 * this.zoom;
+            this.ctx.beginPath();
+            this.ctx.ellipse(0, 0, baseSize * 6, baseSize * 1.5, 0, 0, Math.PI * 2);
+            this.ctx.stroke();
+            this.ctx.restore();
+        }
+
+        // Orbit Lines & Planets
+        if(this.zoom > 0.3) {
+            star.planets.forEach(p => {
+                const orbitR = p.dist * this.zoom;
+                this.ctx.strokeStyle = "rgba(255,255,255,0.03)";
+                this.ctx.beginPath();
+                this.ctx.arc(x, y, orbitR, 0, Math.PI * 2);
+                this.ctx.stroke();
+
+                const curAngle = p.angle + (this.time * p.speed);
+                const px = x + Math.cos(curAngle) * orbitR;
+                const py = y + Math.sin(curAngle) * orbitR;
+                this.ctx.fillStyle = p.color;
+                this.ctx.beginPath();
+                this.ctx.arc(px, py, Math.max(0.5, p.size * this.zoom), 0, Math.PI * 2);
+                this.ctx.fill();
+            });
+        }
+
+        // Star Core Glow
+        const glow = baseSize * (star.isExotic ? 12 : 6);
+        const grad = this.ctx.createRadialGradient(x, y, 0, x, y, glow);
+        grad.addColorStop(0, star.color);
+        grad.addColorStop(1, 'transparent');
+        this.ctx.fillStyle = grad;
+        this.ctx.globalAlpha = star.isReal ? 0.8 : 0.4;
+        this.ctx.beginPath();
+        this.ctx.arc(x, y, glow, 0, Math.PI * 2);
+        this.ctx.fill();
+        this.ctx.globalAlpha = 1.0;
+
+        // Core
+        this.ctx.fillStyle = star.type.includes("Black Hole") ? "#000" : "#fff";
+        this.ctx.beginPath();
+        this.ctx.arc(x, y, Math.max(1, baseSize), 0, Math.PI * 2);
+        this.ctx.fill();
+
+        // Labels
+        if (this.zoom > 0.4 || star.isReal) {
+            this.ctx.fillStyle = star.isHome ? "var(--home-beacon)" : (star.isReal ? "var(--highlight)" : "rgba(255,255,255,0.4)");
+            this.ctx.font = `${star.isReal ? 'bold ' : ''}${Math.max(10, 14 * this.zoom)}px sans-serif`;
+            this.ctx.textAlign = "center";
+            this.ctx.fillText(star.name, x, y + baseSize + 20);
+        }
+    }
+
+    updateUI() {
+        document.getElementById('coordX').innerText = Math.floor(this.offsetX);
+        document.getElementById('coordY').innerText = Math.floor(this.offsetY);
+        document.getElementById('zoomLevel').innerText = this.zoom.toFixed(3) + "x";
+        document.getElementById('objCount').innerText = REAL_STARS.length;
+    }
+
+    onClick(e) {
+        let clicked = null;
+        const startX = Math.floor(this.offsetX / (this.sectorSize * this.zoom));
+        const startY = Math.floor(this.offsetY / (this.sectorSize * this.zoom));
+        
+        for (let sx = startX - 1; sx <= startX + 2; sx++) {
+            for (let sy = startY - 1; sy <= startY + 2; sy++) {
+                this.getSector(sx, sy).forEach(star => {
+                    const sx_scr = (sx * this.sectorSize + star.x) * this.zoom - this.offsetX;
+                    const sy_scr = (sy * this.sectorSize + star.y) * this.zoom - this.offsetY;
+                    if(Math.hypot(e.clientX - sx_scr, e.clientY - sy_scr) < 30) clicked = star;
+                });
+            }
+        }
+
+        const panel = document.getElementById('infoPanel');
+        if(clicked) {
+            this.selectedStar = clicked;
+            panel.style.opacity = "1";
+            panel.style.pointerEvents = "auto";
+            panel.style.transform = "translateX(0)";
+            document.getElementById('starName').innerText = clicked.name;
+            document.getElementById('starType').innerText = clicked.type;
+            document.getElementById('starDesc').innerText = clicked.desc;
+            document.getElementById('starName').style.color = clicked.isHome ? 'var(--home-beacon)' : (clicked.isReal ? 'var(--highlight)' : 'var(--accent-color)');
+        } else {
+            panel.style.opacity = "0";
+            panel.style.pointerEvents = "none";
+            panel.style.transform = "translateX(-20px)";
+        }
+    }
+
+    onMouseDown(e) { this.isDragging = true; this.lastMouseX = e.clientX; this.lastMouseY = e.clientY; }
+    onMouseMove(e) {
+        if (this.isDragging) {
+            this.offsetX -= (e.clientX - this.lastMouseX);
+            this.offsetY -= (e.clientY - this.lastMouseY);
+            this.lastMouseX = e.clientX;
+            this.lastMouseY = e.clientY;
+        }
+    }
+    onMouseUp() { this.isDragging = false; }
+    onWheel(e) {
+        e.preventDefault();
+        const oldZoom = this.zoom;
+        this.zoom *= e.deltaY > 0 ? 0.9 : 1.1;
+        this.zoom = Math.max(0.001, Math.min(this.zoom, 10));
+        const worldX = (e.clientX + this.offsetX) / oldZoom;
+        const worldY = (e.clientY + this.offsetY) / oldZoom;
+        this.offsetX = worldX * this.zoom - e.clientX;
+        this.offsetY = worldY * this.zoom - e.clientY;
+    }
+    animate() { this.draw(); requestAnimationFrame(() => this.animate()); }
+}
+
+let universe;
+window.onload = () => { universe = new UniverseEngine('universeCanvas'); };
+
+function warpToSol() {
+    universe.zoom = 1.0;
+    universe.offsetX = -window.innerWidth/2;
+    universe.offsetY = -window.innerHeight/2;
+}
+function warpToBlackHole() {
+    const target = REAL_STARS.find(s => s.id === "sag_a");
+    universe.zoom = 0.5;
+    universe.offsetX = target.x * universe.zoom - window.innerWidth/2;
+    universe.offsetY = target.y * universe.zoom - window.innerHeight/2;
+}
+function randomWarp() {
+    universe.offsetX = (Math.random() - 0.5) * 100000;
+    universe.offsetY = (Math.random() - 0.5) * 100000;
+    universe.zoom = 0.05;
+}
+function resetZoom() { universe.zoom = 1.0; }
+</script>
+</body>
+</html>
